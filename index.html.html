@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sri Lanka Tourism Data Audit Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+    #map { height: 100vh; width: 100%; }
+    .panel {
+      position: fixed; top: 14px; right: 14px; z-index: 1000;
+      background: rgba(255, 255, 255, 0.95); padding: 14px 16px; border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.15); font-size: 13px; max-width: 260px;
+    }
+    .panel h3 { margin: 0 0 6px 0; font-size: 15px; color: #0f172a; }
+    #stats { color: #334155; margin-bottom: 10px; line-height: 1.4; }
+    .btn-group button {
+      margin: 2px; padding: 5px 10px; border: none; border-radius: 6px;
+      cursor: pointer; font-size: 12px; font-weight: 600; color: white;
+    }
+    .btn-all { background: #334155; }
+    .btn-green { background: #16a34a; }
+    .btn-yellow { background: #eab308; color: #111; }
+    .btn-red { background: #dc2626; }
+    .legend {
+      background: rgba(255,255,255,0.95); padding: 10px 12px; border-radius: 10px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.12); font-size: 12px; line-height: 1.7;
+    }
+    .dot {
+      display: inline-block; width: 10px; height: 10px;
+      border-radius: 50%; margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h3>🇱🇰 SL Tourism Audit Map</h3>
+    <div id="stats">Loading data...</div>
+    <div class="btn-group">
+      <button class="btn-all" onclick="setFilter('all')">All</button>
+      <button class="btn-green" onclick="setFilter('green')">80%+</button>
+      <button class="btn-yellow" onclick="setFilter('yellow')">40-79%</button>
+      <button class="btn-red" onclick="setFilter('red')">&lt;40%</button>
+    </div>
+  </div>
+  <div id="map"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map("map").setView([7.8731, 80.7718], 8);
+
+    // Clean, modern map background
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: "&copy; OpenStreetMap contributors",
+  maxZoom: 19
+}).addTo(map);
+    let allPlaces = [];
+    let layerGroup = L.layerGroup().addTo(map);
+
+    const getColor = s => s >= 80 ? "#16a34a" : s >= 40 ? "#eab308" : "#dc2626";
+    const getBucket = s => s >= 80 ? "green" : s >= 40 ? "yellow" : "red";
+
+    function render(filter) {
+      layerGroup.clearLayers();
+      const rows = filter === "all"
+        ? allPlaces
+        : allPlaces.filter(p => getBucket(p.score) === filter);
+
+      rows.forEach(p => {
+        const osmUrl = `https://www.openstreetmap.org/${p.osm_type}/${p.id}`;
+        L.circleMarker([p.lat, p.lon], {
+          radius: 5.5,
+          fillColor: getColor(p.score),
+          color: "#ffffff",
+          weight: 1,
+          fillOpacity: 0.85
+        })
+        .bindPopup(`
+          <b>${p.name}</b><br/>
+          <small>Type: ${p.category}</small><br/><br/>
+          <b>Score:</b> ${p.score}%<br/>
+          <b>Missing:</b> ${p.missing_tags.join(", ") || "None! Complete."}<br/><br/>
+          <a href="${osmUrl}" target="_blank">Edit on OpenStreetMap →</a>
+        `)
+        .addTo(layerGroup);
+      });
+    }
+
+    function setFilter(mode) { render(mode); }
+
+    fetch("tourism_places.json")
+      .then(r => r.json())
+      .then(data => {
+        allPlaces = data;
+        const green = data.filter(x => x.score >= 80).length;
+        const yellow = data.filter(x => x.score >= 40 && x.score < 80).length;
+        const red = data.filter(x => x.score < 40).length;
+        document.getElementById("stats").innerHTML =
+          `<b>Total:</b> ${data.length}<br/>🟢 ${green} &nbsp; 🟡 ${yellow} &nbsp; 🔴 ${red}`;
+        render("all");
+      })
+      .catch(() => {
+        document.getElementById("stats").innerText = "Error loading tourism_places.json";
+      });
+
+    const legend = L.control({ position: "bottomleft" });
+    legend.onAdd = () => {
+      const div = L.DomUtil.create("div", "legend");
+      div.innerHTML = `
+        <b>Data Completeness</b><br/>
+        <span class="dot" style="background:#16a34a"></span>80% - 100% (Good)<br/>
+        <span class="dot" style="background:#eab308"></span>40% - 79% (Partial)<br/>
+        <span class="dot" style="background:#dc2626"></span>Under 40% (Missing Tags)
+      `;
+      return div;
+    };
+    legend.addTo(map);
+  </script>
+</body>
+</html>
